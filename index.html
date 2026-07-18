@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>심플 웹 마인드맵</title>
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: #f4f7f6;
+            overflow: hidden;
+            width: 100vw;
+            height: 100vh;
+        }
+        #controls {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            background: rgba(255, 255, 255, 0.9);
+            padding: 15px;
+            border-radius: 8px;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.1);
+            z-index: 10;
+        }
+        button {
+            padding: 8px 12px;
+            margin-right: 5px;
+            border: none;
+            border-radius: 4px;
+            background-color: #4a90e2;
+            color: white;
+            cursor: pointer;
+            font-weight: bold;
+            transition: background 0.2s;
+        }
+        button:hover {
+            background-color: #357abd;
+        }
+        button.delete-btn {
+            background-color: #e056fd;
+        }
+        button.delete-btn:hover {
+            background-color: #be2edd;
+        }
+        #canvas-container {
+            width: 100%;
+            height: 100%;
+            position: relative;
+        }
+        svg {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+        }
+        .node {
+            position: absolute;
+            padding: 12px 20px;
+            background: white;
+            border: 2px solid #4a90e2;
+            border-radius: 20px;
+            cursor: move;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.1);
+            user-select: none;
+            min-width: 100px;
+            text-align: center;
+            font-weight: 500;
+        }
+        .node:focus {
+            outline: 2px solid #357abd;
+            background-color: #f0f7ff;
+        }
+        .node.selected {
+            border-color: #e056fd;
+            box-shadow: 0 0 8px rgba(224, 86, 253, 0.5);
+        }
+        .node.root {
+            background-color: #4a90e2;
+            color: white;
+            font-size: 1.1em;
+            font-weight: bold;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="controls">
+        <button id="add-btn">자식 노드 추가 (Ins)</button>
+        <button id="del-btn" class="delete-btn">노드 삭제 (Del)</button>
+        <p style="font-size: 12px; color: #666; margin-top: 10px;">
+            * 노드를 클릭해 선택할 수 있습니다.<br>
+            * 더블클릭하면 텍스트를 수정할 수 있습니다.
+        </p>
+    </div>
+
+    <div id="canvas-container">
+        <svg id="svg-canvas"></svg>
+    </div>
+
+    <script>
+        const container = document.getElementById('canvas-container');
+        const svg = document.getElementById('svg-canvas');
+        const addBtn = document.getElementById('add-btn');
+        const delBtn = document.getElementById('del-btn');
+
+        let nodes = [];
+        let connections = [];
+        let selectedNodeId = null;
+        let nodeIdCounter = 0;
+
+        // 초기 중심 노드(Root) 생성
+        function init() {
+            const root = createNodeData("중심 주제", window.innerWidth / 2 - 60, window.innerHeight / 2 - 25, true);
+            selectNode(root.id);
+            renderLines();
+        }
+
+        function createNodeData(text, x, y, isRoot = false) {
+            const id = 'node_' + (nodeIdCounter++);
+            const nodeData = { id, text, x, y, isRoot, parentId: null };
+            nodes.push(nodeData);
+            
+            // DOM 객체 생성
+            const el = document.createElement('div');
+            el.id = id;
+            el.className = 'node' + (isRoot ? ' root' : '');
+            el.innerText = text;
+            el.contentEditable = true;
+            el.style.left = x + 'px';
+            el.style.top = y + 'px';
+
+            // 이벤트 바인딩
+            el.addEventListener('mousedown', onMouseDown);
+            el.addEventListener('click', (e) => {
+                e.stopPropagation();
+                selectNode(id);
+            });
+            el.addEventListener('input', () => {
+                nodeData.text = el.innerText;
+                renderLines(); // 텍스트 길이에 따라 선 위치가 미세하게 조정되도록 함
+            });
+
+            container.appendChild(el);
+            nodeData.el = el;
+            return nodeData;
+        }
+
+        // 노드 선택 기능
+        function selectNode(id) {
+            if (selectedNodeId) {
+                const prev = document.getElementById(selectedNodeId);
+                if (prev) prev.classList.remove('selected');
+            }
+            selectedNodeId = id;
+            const curr = document.getElementById(id);
+            if (curr) curr.classList.add('selected');
+        }
+
+        // 바탕화면 클릭 시 선택 해제
+        container.addEventListener('click', () => {
+            if (selectedNodeId) {
+                const prev = document.getElementById(selectedNodeId);
+                if (prev) prev.classList.remove('selected');
+                selectedNodeId = null;
+            }
+        });
+
+        // 자식 노드 추가
+        function addChildNode() {
+            if (!selectedNodeId) return;
+            const parent = nodes.find(n => n.id === selectedNodeId);
+            if (!parent) return;
+
+            // 부모 근처 무작위 위치에 배치
+            const offsetX = (Math.random() - 0.5) * 40 + 150;
+            const offsetY = (Math.random() - 0.5) * 100;
+            const childX = parent.x + offsetX;
+            const childY = parent.y + offsetY;
+
+            const child = createNodeData("새 하위 노드", childX, childY);
+            child.parentId = parent.id;
+            
+            connections.push({ parentId: parent.id, childId: child.id });
+            
+            selectNode(child.id);
+            renderLines();
+        }
+
+        // 노드 및 하위 노드 일괄 삭제
+        function deleteNode() {
+            if (!selectedNodeId) return;
+            const targetNode = nodes.find(n => n.id === selectedNodeId);
+            if (targetNode && targetNode.isRoot) {
+                alert("루트 노드는 삭제할 수 없습니다.");
+                return;
+            }
+
+            // 삭제할 노드 목록 찾기 (재귀적으로 하위 트리 전체 선택)
+            let toDelete = [selectedNodeId];
+            function findChildren(id) {
+                connections.forEach(c => {
+                    if (c.parentId === id) {
+                        toDelete.push(c.childId);
+                        findChildren(c.childId);
+                    }
+                });
+            }
+            findChildren(selectedNodeId);
+
+            // DOM 및 데이터 제거
+            toDelete.forEach(id => {
+                const el = document.getElementById(id);
+                if (el) el.remove();
+                nodes = nodes.filter(n => n.id !== id);
+            });
+
+            // 연결선 데이터 제거
+            connections = connections.filter(c => !toDelete.includes(c.parentId) && !toDelete.includes(c.childId));
+            
+            selectedNodeId = null;
+            renderLines();
+        }
+
+        // 연결선 그리기 (SVG)
+        function renderLines() {
+            svg.innerHTML = '';
+            connections.forEach(conn => {
+                const parent = nodes.find(n => n.id === conn.parentId);
+                const child = nodes.find(n => n.id === conn.childId);
+                if (!parent || !child) return;
+
+                const pWidth = parent.el.offsetWidth;
+                const pHeight = parent.el.offsetHeight;
+                const cWidth = child.el.offsetWidth;
+                const cHeight = child.el.offsetHeight;
+
+                // 노드의 중심좌표 계산
+                const pCenterX = parent.x + pWidth / 2;
+                const pCenterY = parent.y + pHeight / 2;
+                const cCenterX = child.x + cWidth / 2;
+                const cCenterY = child.y + cHeight / 2;
+
+                const line = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+                // 부드러운 곡선(베지에 곡선)으로 연결선 처리
+                const d = `M ${pCenterX} ${pCenterY} C ${(pCenterX + cCenterX)/2} ${pCenterY}, ${(pCenterX + cCenterX)/2} ${cCenterY}, ${cCenterX} ${cCenterY}`;
+                
+                line.setAttribute('d', d);
+                line.setAttribute('stroke', '#a5b1c2');
+                line.setAttribute('stroke-width', '2');
+                line.setAttribute('fill', 'none');
+                svg.appendChild(line);
+            });
+        }
+
+        // 드래그 앤 드롭 로직
+        let currentMovingNode = null;
+        let startX, startY;
+
+        function onMouseDown(e) {
+            // 텍스트 수정 중일 때는 드래그 방지
+            if (document.activeElement === e.target) return;
+            
+            currentMovingNode = nodes.find(n => n.id === e.target.id);
+            if (!currentMovingNode) return;
+
+            startX = e.clientX - currentMovingNode.x;
+            startY = e.clientY - currentMovingNode.y;
+
+            document.addEventListener('mousemove', onMouseMove);
+            document.addEventListener('mouseup', onMouseUp);
+            e.preventDefault();
+        }
+
+        function onMouseMove(e) {
+            if (!currentMovingNode) return;
+            currentMovingNode.x = e.clientX - startX;
+            currentMovingNode.y = e.clientY - startY;
+            
+            currentMovingNode.el.style.left = currentMovingNode.x + 'px';
+            currentMovingNode.el.style.top = currentMovingNode.y + 'px';
+            
+            renderLines();
+        }
+
+        function onMouseUp() {
+            currentMovingNode = null;
+            document.removeEventListener('mousemove', onMouseMove);
+            document.removeEventListener('mouseup', onMouseUp);
+        }
+
+        // 버튼 및 키보드 단축키 매핑
+        addBtn.addEventListener('click', addChildNode);
+        delBtn.addEventListener('click', deleteNode);
+
+        window.addEventListener('keydown', (e) => {
+            if (document.activeElement.classList.contains('node')) return; // 글자 수정 중에는 단축키 작동 X
+            
+            if (e.key === 'Insert') {
+                addChildNode();
+            } else if (e.key === 'Delete') {
+                deleteNode();
+            }
+        });
+
+        // 윈도우 크기가 바뀔 때 선 재정렬
+        window.addEventListener('resize', renderLines);
+
+        // 앱 구동
+        init();
+    </script>
+</body>
+</html>
